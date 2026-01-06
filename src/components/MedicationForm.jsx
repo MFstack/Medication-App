@@ -1,4 +1,8 @@
 import React, { useState } from 'react';
+import { Camera, CameraResultType } from '@capacitor/camera';
+import { CameraService } from '../services/cameraService';
+import { useOCR } from '../hooks/useOCR';
+import { Camera as CameraIcon, Loader2 } from 'lucide-react';
 
 export function MedicationForm({ onSubmit, onCancel, initialData }) {
     const [name, setName] = useState(initialData?.name || '');
@@ -6,6 +10,35 @@ export function MedicationForm({ onSubmit, onCancel, initialData }) {
     const [scheduleTime, setScheduleTime] = useState(initialData?.scheduleTime || '08:00');
     const [currentSupply, setCurrentSupply] = useState(initialData?.currentSupply || 30);
     const [refillThreshold, setRefillThreshold] = useState(initialData?.refillThreshold || 5);
+
+    const { scanImage, loading: ocrLoading, error: ocrError } = useOCR();
+
+    const handleScan = async () => {
+        const imagePath = await CameraService.takePicture();
+        if (imagePath) {
+            const text = await scanImage(imagePath);
+            if (text) {
+                // Simple heuristic parsing
+                // Look for common dosage patterns like "500mg", "10 mg", etc.
+                const dosageMatch = text.match(/(\d+\s*(?:mg|g|mcg|ml))/i);
+                if (dosageMatch) {
+                    setDosage(dosageMatch[1]);
+                }
+
+                // For name, it's harder. We might just put the first meaningful line or let user edit.
+                // Here we just try to clean up the text and let the user pick/edit.
+                // For now, let's not overwrite name blindly if it's complex, but maybe we can find capitalized words.
+                // A simple approach: split by lines, take the longest line that looks like a name?
+                // Or just dump the text in a "Notes" field if we had one.
+                // Let's try to find a line that isn't the dosage.
+                const lines = text.split('\n').filter(l => l.trim().length > 3);
+                const potentialName = lines.find(l => !l.match(/(\d+\s*(?:mg|g|mcg|ml))/i) && !l.match(/exp|lot|ndc/i));
+                if (potentialName) {
+                    setName(potentialName.trim());
+                }
+            }
+        }
+    };
 
     const handleSubmit = (e) => {
         e.preventDefault();
@@ -22,9 +55,28 @@ export function MedicationForm({ onSubmit, onCancel, initialData }) {
 
     return (
         <form onSubmit={handleSubmit} className="bg-white p-6 rounded-2xl shadow-lg animate-in fade-in slide-in-from-bottom-4 duration-300">
-            <h2 className="text-2xl font-bold mb-6 text-slate-900">
-                {initialData ? 'Edit Medication' : 'Add New Medication'}
-            </h2>
+            <div className="flex justify-between items-center mb-6">
+                <h2 className="text-2xl font-bold text-slate-900">
+                    {initialData ? 'Edit Medication' : 'Add New Medication'}
+                </h2>
+                {!initialData && (
+                    <button
+                        type="button"
+                        onClick={handleScan}
+                        disabled={ocrLoading}
+                        className="flex items-center gap-2 bg-blue-100 text-blue-700 px-4 py-2 rounded-lg font-semibold hover:bg-blue-200 transition-colors"
+                    >
+                        {ocrLoading ? <Loader2 className="animate-spin" size={20} /> : <CameraIcon size={20} />}
+                        {ocrLoading ? 'Scanning...' : 'Scan Label'}
+                    </button>
+                )}
+            </div>
+
+            {ocrError && (
+                <div className="mb-4 p-3 bg-red-50 text-red-700 rounded-lg text-sm">
+                    {ocrError}
+                </div>
+            )}
 
             <div className="space-y-6">
                 <div>
